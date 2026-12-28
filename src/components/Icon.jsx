@@ -1,5 +1,5 @@
-import { DynamicIcon } from 'lucide-react/dynamic';
+import React from "react";
 
-export function Icon({ name, className = '' }) {
-  return <DynamicIcon name={name} className={`lucide ${className}`.trim()} />;
+export default function Icon({ name, className = "" }) {
+  return <i data-lucide={name} className={className} aria-hidden="true" />;
 }

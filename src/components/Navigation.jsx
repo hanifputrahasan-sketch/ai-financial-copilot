@@ -1,65 +1,62 @@
-import { Icon } from './Icon';
-import { PAGES } from '../services/mockDataService';
+import React from "react";
+import Icon from "./Icon";
 
-export function Navigation({ page, onNavigate, onOpenAddTx, onToggleMini, onCloseMobile }) {
-  const navBtn = (i, label) => (
-    <button
-      key={i}
-      type="button"
-      className={page === i ? 'on' : ''}
-      onClick={() => onNavigate(i)}
-      title={PAGES[i][0]}
-    >
-      <Icon name={PAGES[i][1]} />
-      <span>{label || PAGES[i][0]}</span>
-    </button>
-  );
+export default function Navigation({ page = 0, onNavigate, onOpenAdd }) {
+  const items = [
+    [0, "Dashboard", "layout-dashboard"],
+    [1, "Transaksi", "arrow-left-right"],
+    [2, "Manajemen Menu", "utensils"],
+    [3, "Analisis Food Cost", "pie-chart"],
+    [4, "Laporan Keuangan", "file-text"],
+    [5, "AI Co-Pilot", "sparkles"],
+    [6, "Insight & Notifikasi", "bell"],
+    [7, "Pengaturan", "settings"],
+    [8, "Profil Bisnis", "store"],
+  ];
 
   return (
     <>
-      <div className="shade" onClick={onCloseMobile} />
       <aside id="side" aria-label="Navigasi utama">
-        <div className="top">
+        {items.map(([idx, label, icon]) => (
           <button
-            type="button"
-            className="col"
-            aria-label="Ciutkan atau lebarkan sidebar"
-            title="Ciutkan atau lebarkan sidebar"
-            onClick={onToggleMini}
+            key={label}
+            className={page === idx ? "on" : ""}
+            onClick={() => (window.go ? window.go(idx) : onNavigate?.(idx))}
           >
-            <Icon name="panel-left" />
+            <Icon name={icon} />
+            <span>{label}</span>
           </button>
-          <div className="brand">
-            Co-Pilot UMKM
-            <small>Kedai Rasa Nusantara</small>
-          </div>
-        </div>
-        <div className="g">Area utama</div>
-        {[0, 1, 2, 3, 4].map((i) => navBtn(i))}
-        <div className="g">Area AI</div>
-        {navBtn(5)}
-        {navBtn(6)}
-        <div className="g">Pengaturan</div>
-        {navBtn(7)}
-        {navBtn(8)}
-        <button type="button" style={{ marginTop: 'auto' }} onClick={() => onNavigate(7)}>
+        ))}
+        <button
+          style={{ marginTop: "auto" }}
+          className={page === 9 ? "on" : ""}
+          onClick={() => (window.go ? window.go(9) : onNavigate?.(9))}
+        >
           <Icon name="circle-user" />
-          <span>
-            Sari Wulandari
-            <br />
-            Pemilik
-          </span>
+          <span>Akun Saya</span>
         </button>
       </aside>
       <nav className="bot" id="bot">
-        {navBtn(0)}
-        {navBtn(1, 'Transaksi')}
-        <button type="button" onClick={onOpenAddTx}>
+        <button className={page === 0 ? "on" : ""} onClick={() => window.go?.(0)}>
+          <Icon name="layout-dashboard" />
+          <span>Dashboard</span>
+        </button>
+        <button className={page === 1 ? "on" : ""} onClick={() => window.go?.(1)}>
+          <Icon name="arrow-left-right" />
+          <span>Transaksi</span>
+        </button>
+        <button onClick={() => (window.openForm ? window.openForm({}) : onOpenAdd?.())}>
           <Icon name="plus-circle" />
           <span>Catat</span>
         </button>
-        {navBtn(5, 'AI')}
-        {navBtn(6, 'Insight')}
+        <button className={page === 5 ? "on" : ""} onClick={() => window.go?.(5)}>
+          <Icon name="sparkles" />
+          <span>AI</span>
+        </button>
+        <button className={page === 6 ? "on" : ""} onClick={() => window.go?.(6)}>
+          <Icon name="bell" />
+          <span>Insight</span>
+        </button>
       </nav>
     </>
   );

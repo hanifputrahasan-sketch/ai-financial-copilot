@@ -1,11 +1,8 @@
 // Runtime bridge for the extracted single-file prototype inside React + Vite.
 let installed = false;
 
-export function mountPrototypeRuntime(sourceJs, onPageChange) {
-  if (installed) {
-    if (typeof window.render === "function") window.render();
-    return;
-  }
+export function mountPrototypeRuntime(sourceJs) {
+  if (installed) return;
   installed = true;
 
   const ensureEl = (id, tag, attrs = {}) => {
@@ -18,17 +15,6 @@ export function mountPrototypeRuntime(sourceJs, onPageChange) {
     }
     return el;
   };
-
-  if (!document.querySelector(".shade")) {
-    const shade = document.createElement("div");
-    shade.className = "shade";
-    shade.onclick = () => document.body.classList.remove("open");
-    document.body.prepend(shade);
-  }
-
-  ensureEl("side", "aside", { "aria-label": "Navigasi utama" });
-  ensureEl("main", "main");
-  ensureEl("bot", "nav", { class: "bot" });
 
   const dlg = ensureEl("dlg", "dialog");
   if (!dlg.innerHTML.trim()) {
@@ -52,13 +38,5 @@ export function mountPrototypeRuntime(sourceJs, onPageChange) {
     script.id = "prototype-runtime-script";
     script.textContent = sourceJs;
     document.body.appendChild(script);
-  }
-
-  if (typeof window.go === "function" && typeof onPageChange === "function") {
-    const origGo = window.go;
-    window.go = function (i) {
-      origGo(i);
-      onPageChange(window.page ?? i);
-    };
   }
 }

@@ -49,6 +49,12 @@ pub struct LlmConfig {
     pub model: Option<String>,
     pub timeout_secs: u64,
     pub max_retries: u32,
+    pub rate_limit_per_minute: u32,
+    pub daily_quota_per_business: u32,
+    /// `0` disables the global daily quota cap.
+    pub global_daily_quota: u32,
+    /// `0` omits `maxOutputTokens` / `max_tokens` from outbound requests.
+    pub max_output_tokens: u32,
 }
 
 #[derive(Debug, Clone)]
@@ -150,6 +156,20 @@ impl Config {
         let llm_timeout_secs =
             parse_positive_u64("LLM_TIMEOUT_SECS", non_empty("LLM_TIMEOUT_SECS"), 30)?;
         let llm_max_retries = parse_u32("LLM_MAX_RETRIES", non_empty("LLM_MAX_RETRIES"), 2)?;
+        let llm_rate_limit_per_minute = parse_positive_u32(
+            "LLM_RATE_LIMIT_PER_MINUTE",
+            non_empty("LLM_RATE_LIMIT_PER_MINUTE"),
+            10,
+        )?;
+        let llm_daily_quota_per_business = parse_positive_u32(
+            "LLM_DAILY_QUOTA_PER_BUSINESS",
+            non_empty("LLM_DAILY_QUOTA_PER_BUSINESS"),
+            50,
+        )?;
+        let llm_global_daily_quota =
+            parse_u32("LLM_GLOBAL_DAILY_QUOTA", non_empty("LLM_GLOBAL_DAILY_QUOTA"), 200)?;
+        let llm_max_output_tokens =
+            parse_u32("LLM_MAX_OUTPUT_TOKENS", non_empty("LLM_MAX_OUTPUT_TOKENS"), 4096)?;
 
         Ok(Self {
             app_host,
@@ -173,6 +193,10 @@ impl Config {
                 model: non_empty("LLM_MODEL"),
                 timeout_secs: llm_timeout_secs,
                 max_retries: llm_max_retries,
+                rate_limit_per_minute: llm_rate_limit_per_minute,
+                daily_quota_per_business: llm_daily_quota_per_business,
+                global_daily_quota: llm_global_daily_quota,
+                max_output_tokens: llm_max_output_tokens,
             },
         })
     }
@@ -199,6 +223,29 @@ fn parse_u32(var: &'static str, raw: Option<String>, default: u32) -> Result<u32
             var,
             reason: e.to_string(),
         }),
+    }
+}
+
+fn parse_positive_u32(
+    var: &'static str,
+    raw: Option<String>,
+    default: u32,
+) -> Result<u32, ConfigError> {
+    match raw {
+        None => Ok(default),
+        Some(v) => {
+            let parsed = v.parse::<u32>().map_err(|e| ConfigError::InvalidVar {
+                var,
+                reason: e.to_string(),
+            })?;
+            if parsed == 0 {
+                return Err(ConfigError::InvalidVar {
+                    var,
+                    reason: "must be greater than 0".to_string(),
+                });
+            }
+            Ok(parsed)
+        }
     }
 }
 
@@ -278,6 +325,28 @@ mod tests {
         assert_eq!(cfg.llm.provider, LlmProvider::Gemini);
         assert_eq!(cfg.llm.model, None);
         assert_eq!(cfg.llm.api_key, None);
+        assert_eq!(cfg.llm.rate_limit_per_minute, 10);
+        assert_eq!(cfg.llm.daily_quota_per_business, 50);
+        assert_eq!(cfg.llm.global_daily_quota, 200);
+        assert_eq!(cfg.llm.max_output_tokens, 4096);
+    }
+
+    #[test]
+    fn supports_llm_quota_overrides_and_disabling_global_cap_with_zero() {
+        let mut env = base_env();
+        env.insert("LLM_RATE_LIMIT_PER_MINUTE", "3");
+        env.insert("LLM_DAILY_QUOTA_PER_BUSINESS", "12");
+        env.insert("LLM_GLOBAL_DAILY_QUOTA", "0");
+        env.insert("LLM_MAX_OUTPUT_TOKENS", "2048");
+
+        let cfg = Config::from_lookup(|k| env.get(k).map(|v| (*v).to_string())).unwrap();
+        assert_eq!(cfg.llm.rate_limit_per_minute, 3);
+        assert_eq!(cfg.llm.daily_quota_per_business, 12);
+        assert_eq!(cfg.llm.global_daily_quota, 0);
+        assert_eq!(cfg.llm.max_output_tokens, 2048);
+
+        env.insert("LLM_RATE_LIMIT_PER_MINUTE", "0");
+        assert!(Config::from_lookup(|k| env.get(k).map(|v| (*v).to_string())).is_err());
     }
 
     #[test]

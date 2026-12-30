@@ -1,0 +1,7 @@
+tx_date,category,total_amount,qty,unit_price,ingredient_code,description
+2026-12-28,QRIS,450000.00,,,,Settlement QRIS harian
+2026-12-28,GoFood,320000.00,,,,Pencairan pesanan ojol GoFood
+2026-12-28,GrabFood,180000.00,,,,Pencairan pesanan ojol GrabFood
+2026-12-28,Bahan baku,-150000.00,5.000,30000.0000,AYM-01,Pembelian ayam fillet normal
+2026-12-28,Bahan baku,-75000.00,5.000,15000.0000,BRS-01,Pembelian beras ramos 5kg
+2026-12-28,Listrik,-100000.00,,,,Token listrik outlet

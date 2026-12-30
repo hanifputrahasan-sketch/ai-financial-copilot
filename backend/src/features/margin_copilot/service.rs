@@ -329,6 +329,7 @@ pub async fn approve_proposal(
 
         let (draft_text, used_llm) = drafting_agent::generate_draft_message(
             llm,
+            business_id,
             &final_proposal.strategy_type,
             &alert_facts,
             &final_proposal.simulation_payload,

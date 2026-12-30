@@ -1,5 +1,5 @@
 use axum::{
-    http::StatusCode,
+    http::{header, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
     Json,
 };
@@ -35,6 +35,7 @@ pub struct AppError {
     pub error_code: String,
     pub message: String,
     pub request_id: Option<String>,
+    pub retry_after_secs: Option<u64>,
 }
 
 impl AppError {
@@ -48,11 +49,17 @@ impl AppError {
             error_code: error_code.into(),
             message: message.into(),
             request_id: None,
+            retry_after_secs: None,
         }
     }
 
     pub fn with_request_id(mut self, request_id: impl Into<String>) -> Self {
         self.request_id = Some(request_id.into());
+        self
+    }
+
+    pub fn with_retry_after(mut self, retry_after_secs: u64) -> Self {
+        self.retry_after_secs = Some(retry_after_secs);
         self
     }
 
@@ -78,6 +85,15 @@ impl AppError {
 
     pub fn payload_too_large(error_code: impl Into<String>, message: impl Into<String>) -> Self {
         Self::new(StatusCode::PAYLOAD_TOO_LARGE, error_code, message)
+    }
+
+    pub fn too_many_requests(
+        error_code: impl Into<String>,
+        message: impl Into<String>,
+        retry_after_secs: u64,
+    ) -> Self {
+        Self::new(StatusCode::TOO_MANY_REQUESTS, error_code, message)
+            .with_retry_after(retry_after_secs)
     }
 
     pub fn upstream(error_code: impl Into<String>, message: impl Into<String>) -> Self {
@@ -129,6 +145,12 @@ impl IntoResponse for AppError {
             message: self.message,
             request_id,
         };
-        (self.status, Json(body)).into_response()
+        let mut response = (self.status, Json(body)).into_response();
+        if let Some(secs) = self.retry_after_secs {
+            if let Ok(value) = HeaderValue::from_str(&secs.to_string()) {
+                response.headers_mut().insert(header::RETRY_AFTER, value);
+            }
+        }
+        response
     }
 }

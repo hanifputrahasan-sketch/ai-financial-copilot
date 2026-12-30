@@ -2,11 +2,13 @@ use reqwest::StatusCode as ReqwestStatus;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use std::{str::FromStr, time::Duration};
+use std::{str::FromStr, sync::Arc, time::Duration};
+use uuid::Uuid;
 
 use crate::shared::{
     config::{LlmConfig, LlmProvider},
     error::AppError,
+    llm_limiter::{LlmQuotaLimits, LlmQuotaLimiter, QuotaExceeded, QuotaTicket},
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -30,10 +32,18 @@ pub struct LlmResponse {
     pub model: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LlmTokenUsage {
+    pub input_tokens: Option<u64>,
+    pub output_tokens: Option<u64>,
+    pub total_tokens: Option<u64>,
+}
+
 #[derive(Clone)]
 pub struct LlmClient {
     config: LlmConfig,
     http: reqwest::Client,
+    limiter: Arc<LlmQuotaLimiter>,
 }
 
 impl LlmClient {
@@ -43,11 +53,38 @@ impl LlmClient {
             .build()
             .unwrap_or_else(|_| reqwest::Client::new());
 
-        Self { config, http }
+        let limiter = Arc::new(LlmQuotaLimiter::new(LlmQuotaLimits {
+            rate_limit_per_minute: config.rate_limit_per_minute,
+            daily_quota_per_business: config.daily_quota_per_business,
+            global_daily_quota: config.global_daily_quota,
+        }));
+
+        Self {
+            config,
+            http,
+            limiter,
+        }
     }
 
     pub fn provider(&self) -> LlmProvider {
         self.config.provider
+    }
+
+    /// Reserves one LLM quota unit for `business_id` or returns HTTP 429 (`AppError`).
+    pub fn acquire_quota(&self, business_id: Uuid) -> Result<QuotaTicket, AppError> {
+        self.limiter
+            .try_acquire(business_id)
+            .map_err(QuotaExceeded::into_app_error)
+    }
+
+    /// Reserves one LLM quota unit and returns structured limit metadata (for graceful async degradation).
+    pub fn try_acquire_quota_raw(&self, business_id: Uuid) -> Result<QuotaTicket, QuotaExceeded> {
+        self.limiter.try_acquire(business_id)
+    }
+
+    /// Returns a previously acquired slot when a pre-LLM step fails before calling the provider.
+    pub fn release_quota(&self, ticket: QuotaTicket) {
+        self.limiter.release(ticket);
     }
 
     fn require_credentials(&self) -> Result<(&str, &str), AppError> {
@@ -100,6 +137,16 @@ impl LlmClient {
                                 "Respons JSON dari layanan LLM tidak dapat dibaca.",
                             )
                         })?;
+                        if let Some(usage) = extract_token_usage(self.config.provider, &json_value) {
+                            tracing::info!(
+                                provider = ?self.config.provider,
+                                model = %model,
+                                input_tokens = usage.input_tokens,
+                                output_tokens = usage.output_tokens,
+                                total_tokens = usage.total_tokens,
+                                "LLM usage metadata"
+                            );
+                        }
                         let raw_text = self.extract_text(&json_value)?;
                         return Ok(LlmResponse {
                             raw_text,
@@ -161,10 +208,17 @@ impl LlmClient {
                         "parts": [{ "text": sys }],
                     });
                 }
+                let mut gen_config = serde_json::Map::new();
                 if req.expect_json {
-                    body["generationConfig"] = json!({
-                        "response_mime_type": "application/json",
-                    });
+                    gen_config.insert("response_mime_type".to_string(), json!("application/json"));
+                }
+                if self.config.max_output_tokens > 0 {
+                    gen_config
+                        .entry("maxOutputTokens".to_string())
+                        .or_insert_with(|| json!(self.config.max_output_tokens));
+                }
+                if !gen_config.is_empty() {
+                    body["generationConfig"] = serde_json::Value::Object(gen_config);
                 }
                 body
             }
@@ -195,6 +249,9 @@ impl LlmClient {
                 if req.expect_json {
                     body["response_format"] = json!({ "type": "json_object" });
                 }
+                if self.config.max_output_tokens > 0 && body.get("max_tokens").is_none() {
+                    body["max_tokens"] = json!(self.config.max_output_tokens);
+                }
                 body
             }
         }
@@ -216,6 +273,38 @@ impl LlmClient {
                 "Layanan LLM tidak mengembalikan teks output.",
             )
         })
+    }
+}
+
+/// Extracts integer token counts from Gemini `usageMetadata` or OpenAI `usage`.
+pub fn extract_token_usage(
+    provider: LlmProvider,
+    payload: &serde_json::Value,
+) -> Option<LlmTokenUsage> {
+    let usage = match provider {
+        LlmProvider::Gemini => {
+            let meta = payload.get("usageMetadata")?;
+            LlmTokenUsage {
+                input_tokens: meta.get("promptTokenCount").and_then(|v| v.as_u64()),
+                output_tokens: meta.get("candidatesTokenCount").and_then(|v| v.as_u64()),
+                total_tokens: meta.get("totalTokenCount").and_then(|v| v.as_u64()),
+            }
+        }
+        LlmProvider::OpenAiCompatible => {
+            let meta = payload.get("usage")?;
+            LlmTokenUsage {
+                input_tokens: meta.get("prompt_tokens").and_then(|v| v.as_u64()),
+                output_tokens: meta.get("completion_tokens").and_then(|v| v.as_u64()),
+                total_tokens: meta.get("total_tokens").and_then(|v| v.as_u64()),
+            }
+        }
+    };
+
+    if usage.input_tokens.is_none() && usage.output_tokens.is_none() && usage.total_tokens.is_none()
+    {
+        None
+    } else {
+        Some(usage)
     }
 }
 
@@ -293,6 +382,10 @@ mod tests {
             model: model.map(str::to_string),
             timeout_secs: 15,
             max_retries: 0,
+            rate_limit_per_minute: 10,
+            daily_quota_per_business: 50,
+            global_daily_quota: 200,
+            max_output_tokens: 4096,
         }
     }
 
@@ -349,5 +442,54 @@ mod tests {
             Decimal::from(5)
         );
         assert!(parse_strict_json_decimal(&val["bad"], "bad").is_err());
+    }
+
+    #[test]
+    fn applies_max_output_tokens_and_extracts_integer_usage_metadata() {
+        let gemini = LlmClient::new(test_config(
+            LlmProvider::Gemini,
+            Some("configured-model"),
+            Some("test-key"),
+        ));
+        let body_plain = gemini.build_body(
+            &LlmRequest {
+                system_prompt: None,
+                user_prompt: "Halo".to_string(),
+                media: Vec::new(),
+                expect_json: false,
+            },
+            "configured-model",
+        );
+        assert_eq!(body_plain["generationConfig"]["maxOutputTokens"], json!(4096));
+
+        let body_json = gemini.build_body(
+            &LlmRequest {
+                system_prompt: None,
+                user_prompt: "Halo".to_string(),
+                media: Vec::new(),
+                expect_json: true,
+            },
+            "configured-model",
+        );
+        assert_eq!(
+            body_json["generationConfig"]["response_mime_type"],
+            json!("application/json")
+        );
+        assert_eq!(body_json["generationConfig"]["maxOutputTokens"], json!(4096));
+
+        let usage = extract_token_usage(
+            LlmProvider::Gemini,
+            &json!({
+                "usageMetadata": {
+                    "promptTokenCount": 120,
+                    "candidatesTokenCount": 45,
+                    "totalTokenCount": 165
+                }
+            }),
+        )
+        .unwrap();
+        assert_eq!(usage.input_tokens, Some(120));
+        assert_eq!(usage.output_tokens, Some(45));
+        assert_eq!(usage.total_tokens, Some(165));
     }
 }

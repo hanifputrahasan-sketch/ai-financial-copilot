@@ -25,6 +25,7 @@ use crate::{
         error::AppError,
         events::{EventBus, PipelineEvent},
         llm_client::LlmClient,
+        llm_limiter::QuotaTicket,
         storage::StorageClient,
     },
 };
@@ -128,13 +129,23 @@ pub async fn upload_document(
     let (mime_type, ext) = detect_allowed_image_format(filename, content_type, &bytes)
         .map_err(error::invalid_upload)?;
 
+    // Check and reserve LLM quota synchronously before uploading to Storage or spawning extraction.
+    let quota_ticket = llm.acquire_quota(business_id)?;
+
     let document_id = Uuid::new_v4();
     let object_path = format!("{business_id}/{document_id}/source.{ext}");
-    let uploaded = storage
+    let uploaded = match storage
         .upload_bytes(&object_path, bytes.clone(), mime_type)
-        .await?;
+        .await
+    {
+        Ok(res) => res,
+        Err(err) => {
+            llm.release_quota(quota_ticket);
+            return Err(err);
+        }
+    };
 
-    let doc = repository::insert_document(
+    let doc = match repository::insert_document(
         pool,
         document_id,
         business_id,
@@ -142,7 +153,14 @@ pub async fn upload_document(
         &uploaded.storage_path,
         &uploaded.checksum_sha256,
     )
-    .await?;
+    .await
+    {
+        Ok(res) => res,
+        Err(err) => {
+            llm.release_quota(quota_ticket);
+            return Err(err.into());
+        }
+    };
 
     events.publish(PipelineEvent::document_status(
         business_id,
@@ -164,6 +182,7 @@ pub async fn upload_document(
         mime_type.to_string(),
         uploaded.checksum_sha256.clone(),
         bytes,
+        quota_ticket,
     );
 
     Ok(UploadDocumentResponse {
@@ -202,14 +221,31 @@ pub async fn retry_document_extraction(
         ));
     }
 
-    let bytes = storage.download_bytes(&existing.storage_path).await?;
+    let quota_ticket = llm.acquire_quota(business_id)?;
+
+    let bytes = match storage.download_bytes(&existing.storage_path).await {
+        Ok(b) => b,
+        Err(err) => {
+            llm.release_quota(quota_ticket);
+            return Err(err);
+        }
+    };
     let mime_type = mime_from_storage_path(&existing.storage_path).to_string();
 
-    let reset_doc = repository::reset_document_for_retry(pool, business_id, document_id)
-        .await?
-        .ok_or_else(|| {
-            error::retry_not_allowed("Dokumen tidak lagi berstatus EXTRACTION_FAILED.")
-        })?;
+    let reset_doc = match repository::reset_document_for_retry(pool, business_id, document_id).await
+    {
+        Ok(Some(doc)) => doc,
+        Ok(None) => {
+            llm.release_quota(quota_ticket);
+            return Err(error::retry_not_allowed(
+                "Dokumen tidak lagi berstatus EXTRACTION_FAILED.",
+            ));
+        }
+        Err(err) => {
+            llm.release_quota(quota_ticket);
+            return Err(err.into());
+        }
+    };
 
     events.publish(PipelineEvent::document_status(
         business_id,
@@ -228,6 +264,7 @@ pub async fn retry_document_extraction(
         mime_type,
         reset_doc.checksum_sha256.clone(),
         bytes,
+        quota_ticket,
     );
 
     Ok(UploadDocumentResponse {
@@ -254,6 +291,7 @@ fn spawn_image_extraction(
     mime_type: String,
     checksum_sha256: String,
     bytes: Vec<u8>,
+    quota_ticket: QuotaTicket,
 ) {
     tokio::spawn(async move {
         if let Err(err) = run_image_extraction_job(
@@ -266,6 +304,7 @@ fn spawn_image_extraction(
             &mime_type,
             &checksum_sha256,
             &bytes,
+            quota_ticket,
         )
         .await
         {
@@ -311,9 +350,16 @@ async fn run_image_extraction_job(
     mime_type: &str,
     checksum_sha256: &str,
     bytes: &[u8],
+    quota_ticket: QuotaTicket,
 ) -> Result<(), AppError> {
     // Load ingredient catalog briefly and release DB connection before calling the LLM API.
-    let catalog = repository::load_ingredient_catalog_hints(pool, business_id).await?;
+    let catalog = match repository::load_ingredient_catalog_hints(pool, business_id).await {
+        Ok(items) => items,
+        Err(err) => {
+            llm.release_quota(quota_ticket);
+            return Err(err.into());
+        }
+    };
     let extraction =
         extract_transactions(llm, source_type, bytes, mime_type, &catalog).await?;
 

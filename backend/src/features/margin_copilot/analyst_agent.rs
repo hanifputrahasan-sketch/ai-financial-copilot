@@ -104,22 +104,36 @@ async fn generate_and_save_narrative(
         drop_pp
     );
 
-    let (narrative, used_llm) = match llm
-        .generate(&LlmRequest {
-            system_prompt: Some(
-                "Anda adalah analis margin kuliner. Susun narasi singkat, objektif, dan akurat hanya dari angka yang diberikan."
-                    .to_string(),
-            ),
-            user_prompt: prompt,
-            media: Vec::new(),
-            expect_json: false,
-        })
-        .await
-    {
-        Ok(resp) if !resp.raw_text.trim().is_empty() => (resp.raw_text.trim().to_string(), true),
-        Ok(_) => (build_fallback_narrative(&facts), false),
-        Err(err) => {
-            tracing::warn!(%business_id, %alert_id, error = %err, "LLM narrative failed; using deterministic fallback");
+    let (narrative, used_llm) = match llm.try_acquire_quota_raw(business_id) {
+        Ok(_ticket) => match llm
+            .generate(&LlmRequest {
+                system_prompt: Some(
+                    "Anda adalah analis margin kuliner. Susun narasi singkat, objektif, dan akurat hanya dari angka yang diberikan."
+                        .to_string(),
+                ),
+                user_prompt: prompt,
+                media: Vec::new(),
+                expect_json: false,
+            })
+            .await
+        {
+            Ok(resp) if !resp.raw_text.trim().is_empty() => (resp.raw_text.trim().to_string(), true),
+            Ok(_) => (build_fallback_narrative(&facts), false),
+            Err(err) => {
+                tracing::warn!(%business_id, %alert_id, error = %err, "LLM narrative failed; using deterministic fallback");
+                (build_fallback_narrative(&facts), false)
+            }
+        },
+        Err(exceeded) => {
+            tracing::warn!(
+                %business_id,
+                %alert_id,
+                limit_kind = ?exceeded.kind,
+                limit = exceeded.limit,
+                used = exceeded.used,
+                retry_after_secs = exceeded.retry_after_secs,
+                "LLM quota exhausted for analyst_agent; using deterministic fallback"
+            );
             (build_fallback_narrative(&facts), false)
         }
     };

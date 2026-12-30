@@ -1,3 +1,5 @@
+use uuid::Uuid;
+
 use crate::{
     features::margin_copilot::dto::{AlertContextFacts, PurchaseStatsDto},
     shared::llm_client::{LlmClient, LlmRequest},
@@ -7,6 +9,7 @@ use crate::{
 /// NEVER calls any external WhatsApp API or sends messages automatically.
 pub async fn generate_draft_message(
     llm: &LlmClient,
+    business_id: Uuid,
     strategy_type: &str,
     facts: &AlertContextFacts,
     simulation_payload: &serde_json::Value,
@@ -42,22 +45,36 @@ pub async fn generate_draft_message(
         simulation_payload
     );
 
-    match llm
-        .generate(&LlmRequest {
-            system_prompt: Some(
-                "Anda adalah asisten komunikasi UMKM kuliner. Hanya hasilkan teks draf pesan WhatsApp siap salin; jangan pernah mengklaim pesan sudah terkirim."
-                    .to_string(),
-            ),
-            user_prompt: prompt,
-            media: Vec::new(),
-            expect_json: false,
-        })
-        .await
-    {
-        Ok(resp) if !resp.raw_text.trim().is_empty() => (resp.raw_text.trim().to_string(), true),
-        Ok(_) => (fallback, false),
-        Err(err) => {
-            tracing::warn!(error = %err, strategy_type, "drafting_agent failed; using deterministic WA draft template");
+    match llm.try_acquire_quota_raw(business_id) {
+        Ok(_ticket) => match llm
+            .generate(&LlmRequest {
+                system_prompt: Some(
+                    "Anda adalah asisten komunikasi UMKM kuliner. Hanya hasilkan teks draf pesan WhatsApp siap salin; jangan pernah mengklaim pesan sudah terkirim."
+                        .to_string(),
+                ),
+                user_prompt: prompt,
+                media: Vec::new(),
+                expect_json: false,
+            })
+            .await
+        {
+            Ok(resp) if !resp.raw_text.trim().is_empty() => (resp.raw_text.trim().to_string(), true),
+            Ok(_) => (fallback, false),
+            Err(err) => {
+                tracing::warn!(%business_id, error = %err, strategy_type, "drafting_agent failed; using deterministic WA draft template");
+                (fallback, false)
+            }
+        },
+        Err(exceeded) => {
+            tracing::warn!(
+                %business_id,
+                strategy_type,
+                limit_kind = ?exceeded.kind,
+                limit = exceeded.limit,
+                used = exceeded.used,
+                retry_after_secs = exceeded.retry_after_secs,
+                "LLM quota exhausted for drafting_agent; using deterministic WA draft template"
+            );
             (fallback, false)
         }
     }

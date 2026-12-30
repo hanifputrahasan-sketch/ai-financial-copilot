@@ -1,0 +1,5 @@
+tx_date,category,total_amount,qty,unit_price,ingredient_code,description
+2026-12-28,QRIS,450000.00,,,,Duplikat dari mutasi_qris_ojol_valid.csv
+2026-12-29,QRIS,275000.00,,,,Transaksi pertama dalam file duplikat
+2026-12-29,QRIS,275000.00,,,,Duplikat baris di dalam file yang sama
+2026-12-29,Bahan baku,-150000.00,5.000,30000.0000,AYM-01,Pembelian ayam kedua

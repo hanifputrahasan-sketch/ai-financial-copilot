@@ -106,8 +106,27 @@ pub async fn send_message(
         ));
     }
 
-    let user_message = repository::insert_message(pool, business_id, "user", trimmed).await?;
-    let recent_history = repository::list_recent_messages(pool, business_id, 10).await?;
+    // Acquire quota for the first LLM round before writing the user message to DB.
+    let mut initial_ticket = Some(llm.acquire_quota(business_id)?);
+
+    let user_message = match repository::insert_message(pool, business_id, "user", trimmed).await {
+        Ok(msg) => msg,
+        Err(err) => {
+            if let Some(ticket) = initial_ticket.take() {
+                llm.release_quota(ticket);
+            }
+            return Err(err.into());
+        }
+    };
+    let recent_history = match repository::list_recent_messages(pool, business_id, 10).await {
+        Ok(msgs) => msgs,
+        Err(err) => {
+            if let Some(ticket) = initial_ticket.take() {
+                llm.release_quota(ticket);
+            }
+            return Err(err.into());
+        }
+    };
 
     let history_text = recent_history
         .iter()
@@ -138,6 +157,11 @@ pub async fn send_message(
              Jika data belum lengkap, panggil 1 tool yang relevan. Jika sudah cukup, kembalikan final_answer.",
             serde_json::to_string(&tool_transcript).unwrap_or_else(|_| "[]".into())
         );
+
+        // Round 0 uses the pre-acquired ticket; subsequent tool rounds consume 1 quota unit each.
+        if initial_ticket.take().is_none() {
+            let _ = llm.acquire_quota(business_id)?;
+        }
 
         let llm_resp = llm
             .generate(&LlmRequest {

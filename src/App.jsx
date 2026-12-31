@@ -1,22 +1,12 @@
-import React, { useEffect, useState } from "react";
+import React from "react";
 import "./App.css";
-import Navigation from "./components/Navigation";
-import TransactionModal from "./components/TransactionModal";
-import { PROTOTYPE_JS } from "./services/prototypeSource";
-import { mountPrototypeRuntime } from "./services/prototypeRuntime";
+import { AppProvider } from "./app/AppStore.jsx";
+import AppShell from "./app/AppShell.jsx";
 
 export default function App() {
-  const [page, setPage] = useState(0);
-
-  useEffect(() => {
-    mountPrototypeRuntime(PROTOTYPE_JS, setPage);
-  }, []);
-
   return (
-    <>
-      <Navigation page={page} onNavigate={setPage} />
-      <main id="main" />
-      <TransactionModal />
-    </>
+    <AppProvider>
+      <AppShell />
+    </AppProvider>
   );
 }

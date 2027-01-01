@@ -1,0 +1,330 @@
+/* Gaya halaman React baru (Auth, Onboarding, Profil, Pengaturan, Akun)
+   memakai token desain yang sama dengan src/index.css agar konsisten. */
+
+.react-page-shell {
+  margin-left: 248px;
+  padding: 24px 32px 64px;
+  min-width: 0;
+  max-width: 1120px;
+}
+
+.mini .react-page-shell {
+  margin-left: 72px;
+}
+
+@media (max-width: 1023px) {
+  .react-page-shell,
+  .mini .react-page-shell {
+    margin-left: 0;
+    padding: 18px 16px 88px;
+  }
+}
+
+.rp-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.rp-header .rp-title {
+  margin-right: auto;
+  min-width: 0;
+}
+
+.rp-header h1 {
+  font-size: 22px;
+  letter-spacing: -0.02em;
+}
+
+.rp-header small {
+  display: block;
+  color: var(--mu);
+  font-size: 13px;
+  margin-top: 2px;
+}
+
+.rp-card {
+  background: var(--sf);
+  border: 1px solid var(--bd);
+  border-radius: 14px;
+  padding: 20px;
+  margin-bottom: 16px;
+}
+
+.rp-card h2 {
+  font-size: 15px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.rp-card .rp-desc {
+  color: var(--mu);
+  font-size: 12px;
+  margin-bottom: 16px;
+}
+
+.rp-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+@media (max-width: 760px) {
+  .rp-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.rp-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.rp-field input,
+.rp-field select,
+.rp-field textarea {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--bd);
+  border-radius: 8px;
+  background: var(--sf);
+  color: var(--tx);
+  font-weight: 400;
+}
+
+.rp-field input[readonly] {
+  opacity: 0.72;
+  cursor: not-allowed;
+}
+
+.rp-field small {
+  font-weight: 400;
+  color: var(--mu);
+  font-size: 11.5px;
+}
+
+.rp-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--bd);
+}
+
+.rp-switch-row:last-child {
+  border-bottom: 0;
+}
+
+.rp-switch-row b {
+  display: block;
+  font-size: 13.5px;
+}
+
+.rp-switch-row small {
+  color: var(--mu);
+  font-size: 12px;
+}
+
+.rp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.rp-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  border: 1px solid var(--bd);
+  background: var(--bg);
+  color: var(--tx);
+}
+
+.rp-badge.ok {
+  border-color: var(--ok);
+  color: var(--okt);
+}
+
+.rp-badge.warn {
+  border-color: var(--warn);
+  color: #8a5f00;
+}
+
+.rp-badge.err {
+  border-color: var(--bad);
+  color: var(--badt);
+}
+
+.rp-alert {
+  border-radius: 10px;
+  padding: 12px 14px;
+  font-size: 13px;
+  margin-bottom: 14px;
+  border: 1px solid var(--bd);
+  background: var(--bg);
+}
+
+.rp-alert.ok {
+  border-color: var(--ok);
+  color: var(--okt);
+  background: color-mix(in srgb, var(--ok) 9%, var(--sf));
+}
+
+.rp-alert.err {
+  border-color: var(--bad);
+  color: var(--badt);
+  background: color-mix(in srgb, var(--bad) 9%, var(--sf));
+}
+
+.rp-alert.warn {
+  border-color: var(--warn);
+  color: #7c5800;
+  background: color-mix(in srgb, var(--warn) 12%, var(--sf));
+}
+
+.rp-auth-wrap {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+  background: linear-gradient(155deg, var(--navy) 0%, #203956 55%, #0e5f6b 100%);
+}
+
+.rp-auth-card {
+  width: 100%;
+  max-width: 440px;
+  background: var(--sf);
+  border-radius: 16px;
+  padding: 28px;
+  box-shadow: 0 24px 64px rgba(10, 22, 38, 0.35);
+}
+
+.rp-auth-card.wide {
+  max-width: 640px;
+}
+
+.rp-auth-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+
+.rp-auth-brand .rp-mark {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: var(--navy);
+  color: var(--cyan);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.rp-auth-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 4px;
+  background: var(--bg);
+  border-radius: 10px;
+  margin-bottom: 16px;
+}
+
+.rp-auth-tabs button {
+  border: 0;
+  background: transparent;
+  min-height: 34px;
+  font-weight: 500;
+}
+
+.rp-auth-tabs button[aria-pressed="true"] {
+  background: var(--sf);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+.rp-form-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.rp-divider {
+  border: 0;
+  border-top: 1px solid var(--bd);
+  margin: 16px 0;
+}
+
+.rp-avatar {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: var(--navy);
+  color: var(--cyan);
+  font-size: 20px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  flex: none;
+}
+
+.rp-avatar.square {
+  border-radius: 14px;
+}
+
+.rp-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.rp-banner {
+  position: fixed;
+  top: 0;
+  right: 0;
+  left: 248px;
+  z-index: 4;
+  padding: 7px 16px;
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: #fff6db;
+  color: #6b4e00;
+  border-bottom: 1px solid #f0d787;
+}
+
+.mini .rp-banner {
+  left: 72px;
+}
+
+@media (max-width: 1023px) {
+  .rp-banner,
+  .mini .rp-banner {
+    left: 0;
+  }
+}
+
+.rp-btn-danger {
+  color: var(--badt);
+  border-color: color-mix(in srgb, var(--bad) 45%, var(--bd));
+}

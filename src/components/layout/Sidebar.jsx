@@ -5,13 +5,28 @@ import { useSidebarTooltip } from "./useSidebarTooltip.js";
 import { useAppActions, useAppState } from "../../app/AppStore.jsx";
 import { NAV_ITEMS, PAGE, SIDEBAR_GROUPS } from "../../app/navigation.js";
 import { demoBusiness, demoUser } from "../../data/demoIdentity.js";
+import { useAuth } from "../../features/auth/AuthContext.jsx";
 
 const TOGGLE_LABEL = "Ciutkan atau lebarkan sidebar";
+
+function initialsOf(name, fallback) {
+  const parts = (name || "").trim().split(/\s+/).filter(Boolean);
+  return parts.slice(0, 2).map((w) => w[0]?.toUpperCase() || "").join("") || fallback;
+}
 
 export default function Sidebar() {
   const { page, unread } = useAppState();
   const { navigate, toggleSidebar } = useAppActions();
+  const { profile, userEmail, status } = useAuth();
   const { tip, bind, hide } = useSidebarTooltip();
+
+  const businessName = profile?.business?.name || demoBusiness.name;
+  const businessInitials = initialsOf(profile?.business?.name, demoBusiness.initials);
+  const businessStatus = status === "authenticated" ? "Bisnis live" : demoBusiness.status;
+
+  const userName = profile?.user?.full_name || userEmail || demoUser.name;
+  const userInitials = initialsOf(profile?.user?.full_name || userEmail, demoUser.initials);
+  const userRole = profile?.user?.role || demoUser.role;
 
   const go = (id) => () => {
     hide();
@@ -59,11 +74,11 @@ export default function Sidebar() {
             AI Financial Co-Pilot<small>Untuk UMKM</small>
           </div>
         </div>
-        <div className="biz" {...bind(demoBusiness.name)}>
-          <b className="bav">{demoBusiness.initials}</b>
+        <div className="biz" {...bind(businessName)}>
+          <b className="bav">{businessInitials}</b>
           <span>
-            {demoBusiness.name}
-            <small>{demoBusiness.status}</small>
+            {businessName}
+            <small>{businessStatus}</small>
           </span>
         </div>
         {SIDEBAR_GROUPS.map((group) => (
@@ -78,10 +93,10 @@ export default function Sidebar() {
           onClick={go(PAGE.ACCOUNT)}
           {...bind(NAV_ITEMS[PAGE.ACCOUNT].label)}
         >
-          <b className="bav">{demoUser.initials}</b>
+          <b className="bav">{userInitials}</b>
           <span>
-            {demoUser.name}
-            <small>{demoUser.role}</small>
+            {userName}
+            <small>{userRole}</small>
           </span>
         </NavButton>
       </aside>

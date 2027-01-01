@@ -59,6 +59,23 @@ pub struct RejectStagingRequest {
     pub reason: Option<String>,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+pub struct CreateManualStagingRequest {
+    pub tx_date: NaiveDate,
+    /// `"INCOME"` or `"EXPENSE"` (case-insensitive). Backend applies sign to `amount`.
+    pub direction: String,
+    /// Strictly positive decimal amount (`> 0`). Never send negative amounts here.
+    pub amount: Decimal,
+    pub category: String,
+    pub description: Option<String>,
+    pub merchant_name: Option<String>,
+    pub notes: Option<String>,
+    pub payment_method: Option<String>,
+    pub ingredient_id: Option<Uuid>,
+    pub qty: Option<Decimal>,
+    pub unit_price: Option<Decimal>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct ApproveStagingResponse {
     pub staging: StagingTransactionDto,

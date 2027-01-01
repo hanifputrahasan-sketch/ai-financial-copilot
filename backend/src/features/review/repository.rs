@@ -356,3 +356,63 @@ pub async fn update_document_status_tx(
     .await?;
     Ok(())
 }
+
+pub async fn insert_manual_anchor_document_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    id: Uuid,
+    business_id: Uuid,
+    storage_path: &str,
+    checksum_sha256: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO raw_documents \
+            (id, business_id, source_type, storage_path, checksum_sha256, pipeline_status) \
+         VALUES ($1, $2, 'manual_entry', $3, $4, 'PENDING_REVIEW')",
+    )
+    .bind(id)
+    .bind(business_id)
+    .bind(storage_path)
+    .bind(checksum_sha256)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn insert_manual_staging_row_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    document_id: Uuid,
+    business_id: Uuid,
+    ingredient_id: Option<Uuid>,
+    category: &str,
+    tx_date: NaiveDate,
+    qty: Option<Decimal>,
+    unit_price: Option<Decimal>,
+    total_amount: Decimal,
+    extracted_payload: &serde_json::Value,
+    field_confidences: &serde_json::Value,
+    flag_reasons: &serde_json::Value,
+) -> Result<StagingTransactionDto, sqlx::Error> {
+    sqlx::query_as::<_, StagingTransactionDto>(
+        "INSERT INTO staging_transactions \
+            (document_id, business_id, ingredient_id, category, tx_date, qty, unit_price, \
+             total_amount, extracted_payload, field_confidences, flag_reasons, review_status) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'PENDING_REVIEW') \
+         RETURNING id, document_id, business_id, ingredient_id, category, tx_date, \
+                   qty, unit_price, total_amount, extracted_payload, field_confidences, \
+                   flag_reasons, review_status",
+    )
+    .bind(document_id)
+    .bind(business_id)
+    .bind(ingredient_id)
+    .bind(category)
+    .bind(tx_date)
+    .bind(qty)
+    .bind(unit_price)
+    .bind(total_amount)
+    .bind(extracted_payload)
+    .bind(field_confidences)
+    .bind(flag_reasons)
+    .fetch_one(&mut **tx)
+    .await
+}

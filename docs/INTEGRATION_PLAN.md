@@ -152,13 +152,18 @@ Hasil pengecekan terhadap `backend/migrations/0001_init.sql` dan `backend/src/fe
    - `ReportsPage.jsx`: `GET /api/reports/pnl?from&to` (default bulan berjalan), toggle `assume_hpp` via `PATCH /api/profile` + re-fetch server, perbandingan periode & `trend_status` dari server.
 3. **Unit test baru:** `tests/masterDataLedgerApi.test.js`.
 
-### Tahap 3B — Intake Dokumen, Antrean Review (`PENDING_REVIEW`) & Buku Besar Read-Only (Berikutnya)
-1. **Intake Dokumen & Antrean Review (`TransactionsPage` + Tab/Drawer Review):**
-   - Upload `csv_mutation`, `receipt_photo`, `chat_screenshot` + riwayat `GET /api/documents` + tombol `retry` saat `EXTRACTION_FAILED` + tangani `429`.
-   - Antrean **`PENDING_REVIEW`** (`GET /api/staging`), badge flag (`DUPLICATE`, `PRICE_SPIKE`, `LOW_CONFIDENCE`, `MISSING_REQUIRED_FIELD`), form koreksi, `approve` & `reject` (tangani `409` double-approve).
-   - Tab Buku Besar **`GET /api/ledger`** (read-only).
+### Tahap 3B — Upload Dokumen, Input Manual (`PENDING_REVIEW`), Antrean Review & Ledger (Selesai)
+1. **Backend & Migrasi (Opsi B — wajib dijalankan sebelum uji live):**
+   - Migrasi idempotent baru: `backend/migrations/0005_manual_entry.sql` & `supabase/migrations/0005_manual_entry.sql` memperluas constraint CHECK `raw_documents.source_type` untuk menerima `'manual_entry'` (selain `'receipt_photo'`, `'chat_screenshot'`, `'csv_mutation'`).
+   - Endpoint baru **`POST /api/staging/manual`** (JWT required, scoped `business_id`): menerima `amount > 0` string desimal + `direction` (`INCOME`/`EXPENSE`), memberi tanda `+`/`-` di Rust, membuat jangkar `raw_documents` (`source_type = 'manual_entry'`), menjalankan `evaluate_staging_rules`, memaksa `review_status = 'PENDING_REVIEW'`, menulis `audit_logs`, dan mem-publish SSE `document_status`.
+   - Guard defensif pada `POST /api/documents/{id}/retry` agar mengembalikan `409 Conflict` bila dipanggil pada `manual_entry`.
+2. **Frontend API & UI:**
+   - `src/api/documentsApi.js` (upload `FormData` tanpa memaksa `application/json`, tangani `202` & `429 Retry-After`, `retryDocument`).
+   - `src/api/stagingApi.js` (`listStaging`, `getStaging`, `approveStaging`, `rejectStaging`, `createManualStaging`).
+   - `TransactionsPage.jsx` dimigrasikan ke React asli dengan 4 tab: **Upload Bukti (AI & CSV)**, **Input Manual**, **Antrean Review (`PENDING_REVIEW`)** + koreksi field/approve/reject/`409`, dan **Buku Besar (Read-Only)** + sinkronisasi SSE.
+   - Unit test baru: `tests/documentsStagingApi.test.js` + unit test Rust di `review::service` dan `intake::service`.
 
-*Kriteria selesai Tahap 3B:* Skenario 3 CSV (termasuk upload ulang `DUPLICATE` & double-approve `409`) berjalan penuh di browser tanpa menyentuh `localStorage`.
+*Syarat sebelum uji live input manual:* Jalankan `0005_manual_entry.sql` di database Supabase bersama (aman & idempotent; **jangan** jalankan `0002_triggers.sql` atau `0003_rls.sql` tanpa persetujuan tim).
 
 ### Tahap 4 — Copilot AI, Margin Alerts, Draf WA, Audit Logs & Cleanup
 1. **Margin Alerts & Proposal WA (`InsightsPage`):**

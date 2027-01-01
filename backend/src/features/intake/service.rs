@@ -198,6 +198,20 @@ pub async fn upload_document(
     })
 }
 
+pub fn validate_retry_source_type(source_type: &str) -> Result<(), AppError> {
+    if source_type == "manual_entry" {
+        return Err(error::retry_not_allowed(
+            "Retry ekstraksi tidak berlaku untuk transaksi input manual (manual_entry).",
+        ));
+    }
+    if !matches!(source_type, "receipt_photo" | "chat_screenshot") {
+        return Err(error::retry_not_allowed(
+            "Retry ekstraksi LLM hanya berlaku untuk receipt_photo dan chat_screenshot.",
+        ));
+    }
+    Ok(())
+}
+
 pub async fn retry_document_extraction(
     pool: &PgPool,
     storage: &StorageClient,
@@ -210,11 +224,7 @@ pub async fn retry_document_extraction(
         .await?
         .ok_or_else(error::document_not_found)?;
 
-    if !matches!(existing.source_type.as_str(), "receipt_photo" | "chat_screenshot") {
-        return Err(error::retry_not_allowed(
-            "Retry ekstraksi LLM hanya berlaku untuk receipt_photo dan chat_screenshot.",
-        ));
-    }
+    validate_retry_source_type(&existing.source_type)?;
     if existing.pipeline_status != "EXTRACTION_FAILED" {
         return Err(error::retry_not_allowed(
             "Retry hanya diizinkan untuk dokumen berstatus EXTRACTION_FAILED.",
@@ -764,5 +774,18 @@ mod tests {
         assert_eq!(mime_from_storage_path("biz/doc/source.png"), "image/png");
         assert_eq!(mime_from_storage_path("biz/doc/source.webp"), "image/webp");
         assert_eq!(mime_from_storage_path("biz/doc/source.jpg"), "image/jpeg");
+    }
+
+    #[test]
+    fn rejects_retry_for_manual_entry_and_csv_mutation() {
+        assert!(validate_retry_source_type("receipt_photo").is_ok());
+        assert!(validate_retry_source_type("chat_screenshot").is_ok());
+
+        let manual_err = validate_retry_source_type("manual_entry").unwrap_err();
+        assert_eq!(manual_err.status, axum::http::StatusCode::CONFLICT);
+        assert!(manual_err.message.contains("manual_entry"));
+
+        let csv_err = validate_retry_source_type("csv_mutation").unwrap_err();
+        assert_eq!(csv_err.status, axum::http::StatusCode::CONFLICT);
     }
 }

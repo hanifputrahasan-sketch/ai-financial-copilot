@@ -1,10 +1,12 @@
 use rust_decimal::Decimal;
 use sqlx::{PgPool, Postgres, Transaction};
+use std::collections::BTreeMap;
 use uuid::Uuid;
 
 use crate::{
     features::{
         audit::{record_audit_in_tx, ActorType, NewAuditLog},
+        intake::repository as intake_repo,
         margin_copilot::calculator::{
             calculate_bundling_proposal, calculate_margin_offline_pct, calculate_margin_online_pct,
             calculate_menu_hpp, calculate_price_adjust_proposal,
@@ -15,20 +17,22 @@ use crate::{
         master_data::dto::{MenuItemDto, RecipeIngredientRowDto},
         review::{
             dto::{
-                ApproveStagingRequest, ApproveStagingResponse, RejectStagingRequest,
-                RejectStagingResponse, StagingListQuery, StagingTransactionDto,
+                ApproveStagingRequest, ApproveStagingResponse, CreateManualStagingRequest,
+                RejectStagingRequest, RejectStagingResponse, StagingListQuery,
+                StagingTransactionDto,
             },
             error, repository,
             rules::{
-                build_idempotency_key, is_purchase_transaction, should_trigger_margin_alert,
-                validate_sign_convention, BusinessRuleSettings, ReviewStatus,
-                TransactionDirection,
+                build_idempotency_key, evaluate_staging_rules, is_purchase_transaction,
+                should_trigger_margin_alert, validate_sign_convention, BusinessRuleSettings,
+                FlagReason, ReviewStatus, StagingRuleInput, TransactionDirection,
             },
         },
     },
     shared::{
         error::{is_unique_violation, AppError},
         events::{EventBus, PipelineEvent},
+        storage::sha256_hex,
     },
 };
 
@@ -76,6 +80,226 @@ pub async fn get_staging(
     repository::find_staging(pool, business_id, staging_id)
         .await?
         .ok_or_else(error::staging_not_found)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ValidatedManualEntry {
+    pub direction: TransactionDirection,
+    pub signed_total_amount: Decimal,
+    pub category: String,
+    pub qty: Option<Decimal>,
+    pub unit_price: Option<Decimal>,
+    pub description: Option<String>,
+    pub merchant_name: Option<String>,
+    pub notes: Option<String>,
+    pub payment_method: Option<String>,
+}
+
+pub fn validate_manual_staging_request(
+    req: &CreateManualStagingRequest,
+) -> Result<ValidatedManualEntry, AppError> {
+    let dir_raw = req.direction.trim().to_ascii_uppercase();
+    let direction = match dir_raw.as_str() {
+        "INCOME" => TransactionDirection::Income,
+        "EXPENSE" => TransactionDirection::Expense,
+        other => {
+            return Err(error::invalid_review_input(format!(
+                "direction '{other}' tidak valid (gunakan: INCOME atau EXPENSE)."
+            )));
+        }
+    };
+
+    if req.amount <= Decimal::ZERO {
+        return Err(error::invalid_review_input(
+            "amount harus berupa nominal positif lebih besar dari 0.",
+        ));
+    }
+    let rounded_amount = round_money(req.amount);
+    if rounded_amount <= Decimal::ZERO {
+        return Err(error::invalid_review_input(
+            "amount harus lebih besar dari 0 setelah pembulatan 2 desimal.",
+        ));
+    }
+    let signed_total_amount = match direction {
+        TransactionDirection::Income => rounded_amount,
+        TransactionDirection::Expense => -rounded_amount,
+    };
+
+    let category = req.category.trim();
+    if category.is_empty() {
+        return Err(error::invalid_review_input("category wajib diisi."));
+    }
+
+    let unit_price = req.unit_price.map(round_unit_cost);
+    validate_sign_convention(
+        Some(direction),
+        Some(signed_total_amount),
+        req.qty,
+        unit_price,
+    )
+    .map_err(|err| error::invalid_review_input(err.to_string()))?;
+
+    let clean_opt = |v: &Option<String>| {
+        v.as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    };
+
+    Ok(ValidatedManualEntry {
+        direction,
+        signed_total_amount,
+        category: category.to_string(),
+        qty: req.qty,
+        unit_price,
+        description: clean_opt(&req.description),
+        merchant_name: clean_opt(&req.merchant_name),
+        notes: clean_opt(&req.notes),
+        payment_method: clean_opt(&req.payment_method),
+    })
+}
+
+/// Inserts a manual entry anchored to a `raw_documents` row (`source_type = 'manual_entry'`)
+/// and ALWAYS lands in `staging_transactions` with `review_status = 'PENDING_REVIEW'`.
+pub async fn create_manual_staging(
+    pool: &PgPool,
+    events: &EventBus,
+    business_id: Uuid,
+    req: CreateManualStagingRequest,
+) -> Result<StagingTransactionDto, AppError> {
+    let valid = validate_manual_staging_request(&req)?;
+    let document_id = Uuid::new_v4();
+    let storage_path = format!("manual/{business_id}/{document_id}");
+    let checksum_input = format!(
+        "manual|{business_id}|{tx_date}|{category}|{total}|{desc}|{merchant}|{method}",
+        tx_date = req.tx_date,
+        category = valid.category,
+        total = valid.signed_total_amount,
+        desc = valid.description.as_deref().unwrap_or(""),
+        merchant = valid.merchant_name.as_deref().unwrap_or(""),
+        method = valid.payment_method.as_deref().unwrap_or(""),
+    );
+    let checksum_sha256 = sha256_hex(checksum_input.as_bytes());
+
+    let mut tx = pool.begin().await?;
+    let raw_settings = repository::fetch_business_settings_tx(&mut tx, business_id).await?;
+    let settings: BusinessRuleSettings = serde_json::from_value(raw_settings).unwrap_or_default();
+
+    let current_avg_unit_cost = match req.ingredient_id {
+        Some(ing_id) => Some(
+            repository::lock_ingredient_avg_cost_tx(&mut tx, business_id, ing_id)
+                .await?
+                .ok_or_else(error::ingredient_not_found)?,
+        ),
+        None => None,
+    };
+
+    repository::insert_manual_anchor_document_tx(
+        &mut tx,
+        document_id,
+        business_id,
+        &storage_path,
+        &checksum_sha256,
+    )
+    .await?;
+
+    let duplicates = intake_repo::load_duplicate_context_tx(&mut tx, business_id, document_id).await?;
+
+    let mut field_confidences = BTreeMap::new();
+    field_confidences.insert("tx_date".to_string(), Decimal::ONE);
+    field_confidences.insert("category".to_string(), Decimal::ONE);
+    field_confidences.insert("total_amount".to_string(), Decimal::ONE);
+    if valid.qty.is_some() {
+        field_confidences.insert("qty".to_string(), Decimal::ONE);
+    }
+    if valid.unit_price.is_some() {
+        field_confidences.insert("unit_price".to_string(), Decimal::ONE);
+    }
+
+    let eval_input = StagingRuleInput {
+        business_id,
+        direction: Some(valid.direction),
+        document_checksum_sha256: checksum_sha256,
+        tx_date: Some(req.tx_date),
+        category: Some(valid.category.clone()),
+        qty: valid.qty,
+        unit_price: valid.unit_price,
+        total_amount: Some(valid.signed_total_amount),
+        current_avg_unit_cost,
+        field_confidences: field_confidences.clone(),
+    };
+
+    let mut flag_reasons = evaluate_staging_rules(&eval_input, &settings, &duplicates)
+        .map_err(|err| error::invalid_review_input(err.to_string()))?
+        .flag_reasons;
+
+    if is_purchase_transaction(req.ingredient_id, valid.signed_total_amount)
+        && valid.qty.is_none()
+        && !flag_reasons.contains(&FlagReason::MissingRequiredField)
+    {
+        flag_reasons.push(FlagReason::MissingRequiredField);
+    }
+
+    let payload_json = serde_json::json!({
+        "source": "manual_entry",
+        "description": valid.description,
+        "merchant_name": valid.merchant_name,
+        "notes": valid.notes,
+        "payment_method": valid.payment_method,
+    });
+    let conf_json = serde_json::to_value(&field_confidences).unwrap_or_default();
+    let flags_json = serde_json::to_value(&flag_reasons).unwrap_or_default();
+
+    // Always force PENDING_REVIEW — manual input must pass human review before ledger posting.
+    let staging = repository::insert_manual_staging_row_tx(
+        &mut tx,
+        document_id,
+        business_id,
+        req.ingredient_id,
+        &valid.category,
+        req.tx_date,
+        valid.qty,
+        valid.unit_price,
+        valid.signed_total_amount,
+        &payload_json,
+        &conf_json,
+        &flags_json,
+    )
+    .await?;
+
+    record_audit_in_tx(
+        &mut tx,
+        NewAuditLog {
+            business_id,
+            actor_type: ActorType::Human,
+            entity_type: "staging_transaction".to_string(),
+            entity_id: staging.id,
+            action: "MANUAL_STAGING_CREATED".to_string(),
+            before_state: None,
+            after_state: Some(serde_json::json!({
+                "document_id": document_id,
+                "source_type": "manual_entry",
+                "staging": &staging,
+                "flag_reasons": &flag_reasons,
+            })),
+        },
+    )
+    .await?;
+
+    tx.commit().await?;
+
+    events.publish(PipelineEvent::document_status(
+        business_id,
+        document_id,
+        "PENDING_REVIEW",
+        serde_json::json!({
+            "source_type": "manual_entry",
+            "staging_id": staging.id,
+            "flag_reasons": flag_reasons,
+        }),
+    ));
+
+    Ok(staging)
 }
 
 pub async fn approve_staging(
@@ -661,5 +885,107 @@ mod tests {
         assert_eq!(clamp_staging_limit(None), 50);
         assert_eq!(clamp_staging_limit(Some(0)), 1);
         assert_eq!(clamp_staging_limit(Some(999)), 200);
+    }
+
+    #[test]
+    fn validates_manual_staging_direction_and_positive_amount() {
+        use std::str::FromStr;
+
+        let base_date = chrono::NaiveDate::from_ymd_opt(2027, 1, 2).unwrap();
+        let income = validate_manual_staging_request(&CreateManualStagingRequest {
+            tx_date: base_date,
+            direction: "income".to_string(),
+            amount: Decimal::from_str("150000.00").unwrap(),
+            category: " Penjualan ".to_string(),
+            description: Some(" Penjualan kasir pagi ".to_string()),
+            merchant_name: None,
+            notes: None,
+            payment_method: Some("QRIS".to_string()),
+            ingredient_id: None,
+            qty: None,
+            unit_price: None,
+        })
+        .unwrap();
+        assert_eq!(income.direction, TransactionDirection::Income);
+        assert_eq!(income.signed_total_amount, Decimal::from_str("150000.00").unwrap());
+        assert_eq!(income.category, "Penjualan");
+
+        let expense = validate_manual_staging_request(&CreateManualStagingRequest {
+            tx_date: base_date,
+            direction: "EXPENSE".to_string(),
+            amount: Decimal::from_str("42000.50").unwrap(),
+            category: "Bahan baku".to_string(),
+            description: Some("Beli ayam".to_string()),
+            merchant_name: Some("Toko Ayam".to_string()),
+            notes: None,
+            payment_method: None,
+            ingredient_id: None,
+            qty: Some(Decimal::from_str("1.000").unwrap()),
+            unit_price: Some(Decimal::from_str("42000.50").unwrap()),
+        })
+        .unwrap();
+        assert_eq!(expense.direction, TransactionDirection::Expense);
+        assert_eq!(expense.signed_total_amount, Decimal::from_str("-42000.50").unwrap());
+
+        // Reject negative/zero amount, empty category, invalid direction, and qty <= 0.
+        assert!(validate_manual_staging_request(&CreateManualStagingRequest {
+            tx_date: base_date,
+            direction: "INCOME".to_string(),
+            amount: Decimal::ZERO,
+            category: "Penjualan".to_string(),
+            description: None,
+            merchant_name: None,
+            notes: None,
+            payment_method: None,
+            ingredient_id: None,
+            qty: None,
+            unit_price: None,
+        })
+        .is_err());
+
+        assert!(validate_manual_staging_request(&CreateManualStagingRequest {
+            tx_date: base_date,
+            direction: "EXPENSE".to_string(),
+            amount: Decimal::from(-5000),
+            category: "Operasional".to_string(),
+            description: None,
+            merchant_name: None,
+            notes: None,
+            payment_method: None,
+            ingredient_id: None,
+            qty: None,
+            unit_price: None,
+        })
+        .is_err());
+
+        assert!(validate_manual_staging_request(&CreateManualStagingRequest {
+            tx_date: base_date,
+            direction: "TRANSFER".to_string(),
+            amount: Decimal::from(5000),
+            category: "Lainnya".to_string(),
+            description: None,
+            merchant_name: None,
+            notes: None,
+            payment_method: None,
+            ingredient_id: None,
+            qty: None,
+            unit_price: None,
+        })
+        .is_err());
+
+        assert!(validate_manual_staging_request(&CreateManualStagingRequest {
+            tx_date: base_date,
+            direction: "INCOME".to_string(),
+            amount: Decimal::from(5000),
+            category: "   ".to_string(),
+            description: None,
+            merchant_name: None,
+            notes: None,
+            payment_method: None,
+            ingredient_id: None,
+            qty: None,
+            unit_price: None,
+        })
+        .is_err());
     }
 }

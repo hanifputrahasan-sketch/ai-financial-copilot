@@ -1,5 +1,6 @@
 use axum::{
     extract::{Path, Query, State},
+    http::StatusCode,
     routing::{get, post},
     Json, Router,
 };
@@ -8,8 +9,8 @@ use uuid::Uuid;
 use crate::{
     features::review::{
         dto::{
-            ApproveStagingRequest, ApproveStagingResponse, RejectStagingRequest,
-            RejectStagingResponse, StagingListQuery, StagingTransactionDto,
+            ApproveStagingRequest, ApproveStagingResponse, CreateManualStagingRequest,
+            RejectStagingRequest, RejectStagingResponse, StagingListQuery, StagingTransactionDto,
         },
         service,
     },
@@ -20,9 +21,20 @@ use crate::{
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/staging", get(list_staging_handler))
+        .route("/staging/manual", post(create_manual_staging_handler))
         .route("/staging/{id}", get(get_staging_handler))
         .route("/staging/{id}/approve", post(approve_staging_handler))
         .route("/staging/{id}/reject", post(reject_staging_handler))
+}
+
+async fn create_manual_staging_handler(
+    State(state): State<AppState>,
+    auth: AuthContext,
+    Json(req): Json<CreateManualStagingRequest>,
+) -> Result<(StatusCode, Json<StagingTransactionDto>), AppError> {
+    let created =
+        service::create_manual_staging(&state.db, &state.events, auth.business_id, req).await?;
+    Ok((StatusCode::CREATED, Json(created)))
 }
 
 async fn list_staging_handler(

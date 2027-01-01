@@ -836,7 +836,8 @@ textarea.big {
   padding: 12px;
 }
 
-#cf {
+#cf,
+#leave {
   width: min(380px, calc(100% - 32px));
 }
 

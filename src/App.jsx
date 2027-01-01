@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import "./App.css";
 import Navigation from "./components/Navigation";
 import TransactionModal from "./components/TransactionModal";
@@ -7,52 +7,22 @@ import { PROTOTYPE_JS } from "./services/prototypeSource";
 import { mountPrototypeRuntime } from "./services/prototypeRuntime";
 
 const SPOTLIGHT_SELECTOR =
-  ".kpi, section, .box, .mc, .ni, .cmd, .qa button, .fin button, .cx";
-const TILT_SELECTOR = ".kpi, .mc, .stats .box";
-const STAGGER_SELECTOR = [
-  ":scope > header",
-  ":scope > section",
-  ":scope > .tools",
-  ":scope > .cmd",
-  ":scope > .qa",
-  ":scope > .eq > *",
-  ":scope > .fin",
-  ":scope > .fin > *",
-  ":scope > .cols > *",
-  ":scope > .cc > *",
-  ":scope > .stats > *",
-  ":scope > .mg > *",
-  ":scope > .g2 > *",
-  ":scope > .cp",
-  ":scope > .sum",
-  ":scope > .set",
-  ":scope > .bp",
-  ":scope > .ac",
-].join(", ");
+  ".kpi, section, .box, .mc, .ni, .cmd, .qa button, .fin button, .cx, .filt, .set nav, .sum, .warn, .ins, .tip, .tx, .drop, .terms, .state";
+const TILT_SELECTOR = ".kpi, .mc, .stats .box, .qg button";
 
 export default function App() {
   const [page, setPage] = useState(0);
+  const runtimeMounted = useRef(false);
 
-  // Runtime asli tetap dibiarkan utuh
+  // Runtime asli tetap utuh & dicegah agar tidak di-mount 2x oleh StrictMode
   useEffect(() => {
+    if (runtimeMounted.current) return;
+    runtimeMounted.current = true;
     mountPrototypeRuntime(PROTOTYPE_JS, setPage);
   }, []);
 
-  // Transisi lembut saat berpindah halaman
-  useEffect(() => {
-    const main = document.getElementById("main");
-    if (
-      !main ||
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    ) {
-      return;
-    }
-    main.classList.remove("page-enter");
-    void main.offsetWidth;
-    main.classList.add("page-enter");
-  }, [page]);
-
-  // Interaksi Glassmorphism: cursor spotlight, micro 3D tilt, & staggered reveal
+  // Interaksi Glassmorphism: cursor spotlight & micro 3D tilt
+  // (Animasi masuk blur-in cukup ditangani 1 pintu oleh src/index.css)
   useEffect(() => {
     const prefersReduced = window.matchMedia(
       "(prefers-reduced-motion: reduce)"
@@ -106,46 +76,9 @@ export default function App() {
     document.addEventListener("pointermove", onPointerMove, { passive: true });
     document.addEventListener("pointerleave", onPointerLeaveWindow);
 
-    // Animasikan elemen baru yang disuntikkan runtime ke #main
-    const main = document.getElementById("main");
-    let observer = null;
-    let rafId = null;
-
-    const animateNewNodes = () => {
-      if (!main) return;
-      const nodes = main.querySelectorAll(STAGGER_SELECTOR);
-      let idx = 0;
-      nodes.forEach((node) => {
-        if (node.dataset.glassAnimated === "1") return;
-        node.dataset.glassAnimated = "1";
-        node.style.setProperty("--enter-delay", `${Math.min(idx * 45, 360)}ms`);
-        node.classList.add("glass-enter");
-        idx += 1;
-      });
-    };
-
-    const onAnimationEnd = (e) => {
-      if (e.animationName === "glassEnter" && e.target instanceof Element) {
-        e.target.classList.remove("glass-enter");
-      }
-    };
-
-    if (main) {
-      animateNewNodes();
-      main.addEventListener("animationend", onAnimationEnd);
-      observer = new MutationObserver(() => {
-        if (rafId) cancelAnimationFrame(rafId);
-        rafId = requestAnimationFrame(animateNewNodes);
-      });
-      observer.observe(main, { childList: true, subtree: true });
-    }
-
     return () => {
       document.removeEventListener("pointermove", onPointerMove);
       document.removeEventListener("pointerleave", onPointerLeaveWindow);
-      if (main) main.removeEventListener("animationend", onAnimationEnd);
-      if (observer) observer.disconnect();
-      if (rafId) cancelAnimationFrame(rafId);
       resetTilt(activeTilt);
     };
   }, []);

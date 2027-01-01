@@ -15,8 +15,10 @@ import LoginPage from "../features/auth/LoginPage.jsx";
 import OnboardingPage from "../features/auth/OnboardingPage.jsx";
 import "../features/auth/auth.css";
 
-// Halaman yang sudah dimigrasikan ke React asli (tidak lagi merender lewat #main prototype).
-const REACT_PAGES = new Set([PAGE.SETTINGS, PAGE.BUSINESS_PROFILE, PAGE.ACCOUNT]);
+// Halaman React asli yang selalu tidak memakai #main prototype.
+const ALWAYS_REACT_PAGES = new Set([PAGE.SETTINGS, PAGE.BUSINESS_PROFILE, PAGE.ACCOUNT]);
+// Halaman yang memakai React API saat authenticated, dan fallback LegacyPage saat mode demo offline.
+const LIVE_REACT_PAGES = new Set([PAGE.DASHBOARD, PAGE.MENU, PAGE.FOOD_COST, PAGE.REPORTS]);
 
 function AuthenticatedShell() {
   const { page, sidebarCollapsed, menuOpen } = useAppState();
@@ -25,7 +27,8 @@ function AuthenticatedShell() {
   useBodyClass("mini", sidebarCollapsed);
   useBodyClass("open", menuOpen);
   const Page = PAGE_COMPONENTS[page];
-  const isReactPage = REACT_PAGES.has(page);
+  const isReactPage =
+    ALWAYS_REACT_PAGES.has(page) || (status === "authenticated" && LIVE_REACT_PAGES.has(page));
 
   return (
     <>

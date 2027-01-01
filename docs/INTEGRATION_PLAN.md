@@ -141,17 +141,24 @@ Hasil pengecekan terhadap `backend/migrations/0001_init.sql` dan `backend/src/fe
   1. **Opsi A (Tanpa ubah skema — kurang disarankan lewat upload CSV langsung):** Jika frontend membentuk CSV 1 baris lalu mengirim ke `POST /api/documents/upload`, **baris CSV yang bersih otomatis `AUTO_APPROVED`** di `process_csv_upload`, sehingga tidak tertahan di `PENDING_REVIEW`. Opsi tanpa ubah skema hanya aman bila ditambah endpoint backend baru (mis. `POST /api/staging/manual`) yang membuat `raw_documents` (`source_type = 'csv_mutation'`) + baris `staging_transactions` berstatus paksa `PENDING_REVIEW`.
   2. **Opsi B (Direkomendasikan — migrasi baru + endpoint khusus):** Tambahkan migrasi baru (mis. `0005_manual_source_type.sql`) yang memperluas CHECK `raw_documents.source_type` dengan `'manual_entry'` (atau menjadikan `staging_transactions.document_id` nullable bila disepakati tim), lalu buat endpoint `POST /api/staging/manual` yang menyimpan input manual ke `staging_transactions` dengan `review_status = 'PENDING_REVIEW'` dan tetap menjalankan `evaluate_staging_rules` (`PRICE_SPIKE`, `DUPLICATE`, `MISSING_REQUIRED_FIELD`).
 
-### Tahap 3 — Core Flow Deterministik & Gerbang Review (Golden Demo Jalur Kas & Resep)
-1. **Master Data (`MenuPage` & `FoodCostPage`):** CRUD bahan baku (`avg_unit_cost` *Weighted Average* read-only), CRUD menu (`price_offline`, `price_online`, `online_commission_pct`, `target_margin_pct`), editor resep atomik (`PUT /api/menus/{id}/recipes`).
-2. **Intake Dokumen & Antrean Review (`TransactionsPage` + Tab/Drawer Review):**
+### Tahap 3A — Master Data, Dashboard & Laporan Keuangan (Selesai — Murni Frontend)
+1. **API modules baru (`src/api/`):**
+   - `masterDataApi.js`: seluruh operasi `/api/ingredients`, `/api/menus`, dan `PUT /api/menus/{id}/recipes` (payload string desimal + validasi satuan kompatibel & anti-duplikat).
+   - `ledgerApi.js`: `GET /api/dashboard/summary`, `GET /api/reports/pnl?from&to`, dan helper `GET /api/ledger` (untuk Tahap 3B).
+2. **UI React asli (sibling `#main`, fallback `LegacyPage` saat mode offline):**
+   - `FoodCostPage.jsx`: CRUD bahan baku (`avg_unit_cost` *Weighted Average* read-only) + soft-delete.
+   - `MenuPage.jsx`: CRUD menu (`price_offline`/`price_online`/`online_commission_pct`/`target_margin_pct`), editor resep atomik (`PUT /api/menus/{id}/recipes`), serta tampilan `hpp_menu`/margin dari server (nilai `null` → `"Resep belum lengkap"`).
+   - `DashboardPage.jsx`: `GET /api/dashboard/summary` dengan pemisahan label **`HPP Kas` (`hpp_kas`)** vs **`HPP Menu` (`hpp_menu`)** + auto-refresh SSE.
+   - `ReportsPage.jsx`: `GET /api/reports/pnl?from&to` (default bulan berjalan), toggle `assume_hpp` via `PATCH /api/profile` + re-fetch server, perbandingan periode & `trend_status` dari server.
+3. **Unit test baru:** `tests/masterDataLedgerApi.test.js`.
+
+### Tahap 3B — Intake Dokumen, Antrean Review (`PENDING_REVIEW`) & Buku Besar Read-Only (Berikutnya)
+1. **Intake Dokumen & Antrean Review (`TransactionsPage` + Tab/Drawer Review):**
    - Upload `csv_mutation`, `receipt_photo`, `chat_screenshot` + riwayat `GET /api/documents` + tombol `retry` saat `EXTRACTION_FAILED` + tangani `429`.
    - Antrean **`PENDING_REVIEW`** (`GET /api/staging`), badge flag (`DUPLICATE`, `PRICE_SPIKE`, `LOW_CONFIDENCE`, `MISSING_REQUIRED_FIELD`), form koreksi, `approve` & `reject` (tangani `409` double-approve).
    - Tab Buku Besar **`GET /api/ledger`** (read-only).
-3. **Dashboard & Laporan Keuangan (`DashboardPage`, `ReportsPage`):**
-   - `GET /api/dashboard/summary` dengan pemisahan visual tegas **`hpp_kas`** vs **`hpp_menu`**.
-   - `GET /api/reports/pnl?from&to` menggunakan `previous_from`/`previous_to` dan `trend_status` dari server.
 
-*Kriteria selesai Tahap 3:* Skenario 3 CSV (termasuk upload ulang `DUPLICATE` & double-approve `409`) serta pemisahan `hpp_kas`/`hpp_menu` berjalan penuh di browser tanpa menyentuh `localStorage`.
+*Kriteria selesai Tahap 3B:* Skenario 3 CSV (termasuk upload ulang `DUPLICATE` & double-approve `409`) berjalan penuh di browser tanpa menyentuh `localStorage`.
 
 ### Tahap 4 — Copilot AI, Margin Alerts, Draf WA, Audit Logs & Cleanup
 1. **Margin Alerts & Proposal WA (`InsightsPage`):**

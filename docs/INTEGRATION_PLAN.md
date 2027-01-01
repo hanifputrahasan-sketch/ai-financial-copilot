@@ -165,10 +165,49 @@ Hasil pengecekan terhadap `backend/migrations/0001_init.sql` dan `backend/src/fe
 
 *Syarat sebelum uji live input manual:* Jalankan `0005_manual_entry.sql` di database Supabase bersama (aman & idempotent; **jangan** jalankan `0002_triggers.sql` atau `0003_rls.sql` tanpa persetujuan tim).
 
-### Tahap 4 — Copilot AI, Margin Alerts, Draf WA, Audit Logs & Cleanup
-1. **Margin Alerts & Proposal WA (`InsightsPage`):**
-   - `GET /api/alerts`, detail alert dengan narasi async `analyst_agent` (auto-update dari event SSE `margin_alert_narrative_ready`).
-   - 3 kartu proposal (`PRICE_ADJUST`, `BUNDLING`, `SUPPLIER_NEGOTIATION`), input override **string desimal**, `approve` / `reject` / `dismiss`, tampilan `draft_message` WA + tombol **Salin Pesan** (tanpa auto-kirim).
-2. **AI Co-Pilot Chat (`CopilotPage`):** `GET/POST /api/copilot/chat`, badge `tools_used`, penanganan ramah `429 Retry-After` & batas kuota harian.
-3. **Audit Logs (`AuditLogsPage` / tab di Settings):** `GET /api/audit-logs` dengan filter `actor_type`/`entity_type`.
-4. **Cleanup & Verifikasi Akhir:** Uji end-to-end 2 akun (isolasi tenant & SSE), cek `npm test` + `npm run build` + `cargo test`, pastikan tidak ada secret di bundle `dist/`, lalu pensiunkan `src/legacy/` dan `localStorageAdapter.js` setelah disetujui tim.
+### Tahap 3C — Margin Alerts, Proposal & Draf WA, AI Co-Pilot Chat, Audit Logs & Konsistensi 10/10 Halaman (Selesai — Murni Frontend)
+1. **API modules baru (`src/api/`):**
+   - `alertsApi.js`: `listAlerts`, `getAlert`, `dismissAlert`, `approveProposal` (validasi anti-float `override_payload` & diskon `[0, 100)` sebagai string desimal), `rejectProposal`, serta helper tautan manual `buildManualWaUrl`.
+   - `copilotApi.js`: `listMessages` (`GET /api/copilot/chat?limit=...`, kronologis) dan `sendMessage` (`POST /api/copilot/chat`, maks. 2000 karakter, tangani `429 Retry-After`).
+   - `auditApi.js`: `listAuditLogs` (`GET /api/audit-logs?entity_type=&entity_id=&limit=`).
+2. **UI React asli (sibling `#main`, fallback `<LegacyPage>` saat mode offline):**
+   - `InsightsPage.jsx`: daftar `margin_alerts` + 3 proposal (`PRICE_ADJUST`, `BUNDLING`, `SUPPLIER_NEGOTIATION`), override diskon string, konfirmasi Setujui/Tolak/Dismiss, tampilkan narasi async `analyst_agent` & draf WA siap salin (opsional tautan manual `wa.me` setelah disetujui, tanpa auto-kirim), tangani `409`/`429 Retry-After`, serta sinkron badge sidebar `unread` & SSE (`margin_alert_created`, `margin_alert_narrative_ready`, `margin_alert_dismissed`, `proposal_executed`).
+   - `CopilotPage.jsx`: antarmuka chat AI Co-Pilot read-only dengan riwayat dari DB, badge `tools_used`, teks aman tanpa `dangerouslySetInnerHTML`, loading/empty state, serta hitung mundur `Retry-After` saat `429`.
+   - `SettingsPage.jsx`: tambah tab **Audit Logs (Read-Only)** tanpa mengubah `navigation.js` (filter `entity_type`, `entity_id`, `limit` + inspeksi snapshot JSON `before_state`/`after_state`).
+   - `DashboardPage.jsx`: tambah listener SSE `margin_alert_dismissed` agar `open_margin_alerts_count` selalu sinkron.
+3. **Catatan Gap Backend Minor (tidak diubah di Tahap 3C):**
+   - `GET /api/audit-logs` belum memiliki query param `actor_type` (saat ini hanya `entity_type`, `entity_id`, `limit`).
+   - `MarginAlertDetailDto` tidak menyertakan `supplier_wa` secara langsung (frontend sementara mengambilnya dari `GET /api/ingredients` bila `target_ingredient_id` tersedia pada proposal `SUPPLIER_NEGOTIATION`).
+   - `GET /api/copilot/chat` tersedia (tidak ada endpoint hapus/reset riwayat chat — append-only).
+4. **Status Konsistensi 10/10 Halaman Saat `authenticated` (`src/app/AppShell.jsx`):**
+   - **ALWAYS_REACT_PAGES (3):** `SettingsPage` (7, + Audit Logs), `BusinessProfilePage` (8), `AccountPage` (9).
+   - **LIVE_REACT_PAGES (7):** `DashboardPage` (0), `TransactionsPage` (1), `MenuPage` (2), `FoodCostPage` (3), `ReportsPage` (4), `CopilotPage` (5), `InsightsPage` (6).
+   - **Total:** **10/10 halaman** menggunakan komponen React asli terhubung ke backend API (**30 path / 38 operasi HTTP** termasuk `POST /api/staging/manual`), dengan fallback `<LegacyPage>` tetap utuh saat mode demo offline.
+5. **Unit test baru:** `tests/alertsCopilotAuditApi.test.js`.
+
+### Tahap 4 — Checklist Uji Live E2E & Cleanup
+Sebelum uji live bersama tim:
+- [ ] **Database Supabase:**
+  - Pastikan `supabase/migrations/0001_init_schema.sql` sudah terpasang (identik dengan `backend/migrations/0001_init.sql`).
+  - Jalankan **`supabase/migrations/0005_manual_entry.sql`** (idempotent; memperluas `raw_documents.source_type` untuk `'manual_entry'`).
+  - **Jangan** jalankan `0002_triggers.sql` atau `0003_rls.sql`.
+- [ ] **Storage Bucket Privat:**
+  - Pastikan bucket privat **`transaction-documents`** (`public = false`, batas 5 MB, MIME `image/jpeg`, `image/png`, `image/webp`, `text/csv`) tersedia.
+  - Pada `0004_storage.sql`, pastikan policy memakai fungsi **`public.current_business_id()`** (dari `0001`), bukan `current_user_business_id()`.
+  - Waspadai error `401`/`403` saat backend upload bila `SUPABASE_SERVICE_ROLE_KEY` berformat `sb_secret_...`.
+- [ ] **Environment & Server:**
+  - Backend `backend/.env`: pastikan `SUPABASE_STORAGE_BUCKET=transaction-documents`, `CORS_ALLOWED_ORIGINS=http://localhost:5173`, `LLM_MODEL=gemini-3.5-flash`, dan `LLM_API_KEY` valid (jangan commit `.env`).
+  - Frontend `.env.local` (salin dari `.env.example`): isi `VITE_API_URL=http://localhost:8080`, `VITE_SUPABASE_URL`, dan `VITE_SUPABASE_ANON_KEY` (dilarang menaruh secret backend).
+  - Jalankan backend (`cargo run`) lalu frontend (`npm run dev`).
+- [ ] **Skenario Uji Live Manual (Gunakan 2 Akun Uji Khusus — Tenant A & Tenant B):**
+  - [ ] Login / Register Supabase Auth & Onboarding Tenant A + Tenant B.
+  - [ ] Cek `GET /api/events/stream` di Network DevTools memakai header `Authorization: Bearer` (bukan query string), dan event Tenant A tidak bocor ke Tenant B.
+  - [ ] Seed bahan baku (`AYM-01`, `BRS-01`), menu, dan resep atomik; verifikasi `avg_unit_cost` read-only & `hpp_menu`.
+  - [ ] **Skenario 1 (LLM):** Upload foto nota kenaikan harga > 30% -> cek flag `PRICE_SPIKE` di Antrean Review -> Approve -> cek `margin_alerts` terbuka, narasi async `analyst_agent` masuk via SSE, setujui 1 proposal + override diskon string -> salin draf WA manual.
+  - [ ] **Skenario 2 (LLM):** Upload screenshot chat -> tertahan di `PENDING_REVIEW` (Buku Besar tidak bertambah).
+  - [ ] **Skenario 3 (CSV + Storage):** Upload `backend/tests/demo_fixtures/mutasi_qris_ojol_valid.csv` + upload ulang file sama (`DUPLICATE` tanpa error unique) + double-approve -> `409 Conflict`.
+  - [ ] **Input Manual:** Submit Pemasukan & Pengeluaran lewat tab Input Manual -> masuk `PENDING_REVIEW` (tidak langsung ke Buku Besar) -> Approve -> muncul di Ledger & Dashboard (`hpp_kas` terpisah dari `hpp_menu`).
+  - [ ] **AI Co-Pilot Chat:** `GET`/`POST /api/copilot/chat`, verifikasi badge `tools_used` read-only dan uji `429 Retry-After` (set `LLM_RATE_LIMIT_PER_MINUTE=1` sementara saat restart).
+  - [ ] **Audit Logs & P&L:** Cek `Settings -> Audit Logs` (`HUMAN`/`AGENT`/`SYSTEM`) & `Reports` (`from`/`to`, toggle `assume_hpp`).
+- [ ] **Cleanup (setelah E2E lulus & disetujui tim):**
+  - Pensiunkan `src/legacy/`, `localStorageAdapter.js`, dan sesuaikan test suite parity legacy.

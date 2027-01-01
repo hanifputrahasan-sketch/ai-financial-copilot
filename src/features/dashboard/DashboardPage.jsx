@@ -11,6 +11,7 @@ const REFRESH_EVENTS = new Set([
   "document_status",
   "margin_alert_created",
   "margin_alert_narrative_ready",
+  "margin_alert_dismissed",
   "proposal_executed",
 ]);
 

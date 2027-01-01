@@ -18,7 +18,15 @@ import "../features/auth/auth.css";
 // Halaman React asli yang selalu tidak memakai #main prototype.
 const ALWAYS_REACT_PAGES = new Set([PAGE.SETTINGS, PAGE.BUSINESS_PROFILE, PAGE.ACCOUNT]);
 // Halaman yang memakai React API saat authenticated, dan fallback LegacyPage saat mode demo offline.
-const LIVE_REACT_PAGES = new Set([PAGE.DASHBOARD, PAGE.TRANSACTIONS, PAGE.MENU, PAGE.FOOD_COST, PAGE.REPORTS]);
+const LIVE_REACT_PAGES = new Set([
+  PAGE.DASHBOARD,
+  PAGE.TRANSACTIONS,
+  PAGE.MENU,
+  PAGE.FOOD_COST,
+  PAGE.REPORTS,
+  PAGE.COPILOT,
+  PAGE.INSIGHTS,
+]);
 
 function AuthenticatedShell() {
   const { page, sidebarCollapsed, menuOpen } = useAppState();

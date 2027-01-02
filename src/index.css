@@ -1643,6 +1643,13 @@ section .filt {
   white-space: nowrap;
 }
 
+@media (min-width: 1101px) {
+  .tt th:last-child,
+  .tt td.acts {
+    text-align: center;
+  }
+}
+
 .drop {
   border: 2px dashed rgba(22, 184, 200, 0.42);
   background: rgba(22, 184, 200, 0.04);

@@ -55,3 +55,14 @@ nav.bot{background:var(--sf)}nav.bot button{color:var(--mu)}nav.bot .on{color:#2
 [style*="background:#16B8C8" i]{background:#2149d6!important}
 [style*="background:#243B53" i]{background:#9aadf0!important}
 .bar i{background:#2149d6}
+
+/* kolom penasihat: ikut saat digulir */
+.aacol{grid-area:a;display:flex;flex-direction:column;gap:20px;min-width:0}
+.tanya{display:flex;flex-direction:column;gap:8px}
+.tanya button{text-align:left;white-space:normal}
+.tanya .pri{text-align:center}
+@media(min-width:1101px){.tanya{position:sticky;top:16px}}
+html,body{overflow-x:clip}
+/* tombol utama ikut biru */
+.pri{background:#2149d6;box-shadow:0 8px 20px -8px #2149d673}
+.pri:hover{background:#1c3ebc;box-shadow:0 10px 22px -8px #2149d680}

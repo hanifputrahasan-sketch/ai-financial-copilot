@@ -1,0 +1,68 @@
+/* Tema ala Clearday: cobalt + near-white. Hapus import di main.jsx untuk kembali ke tema lama. */
+:root{--cyan:#2149d6;--navy:#142a73;--nav2:#2a45a0;--bg:#f7f8fc;--tx:#0f1733;--mu:#58617c;--bd:#e2e6f3;--rim:#fff;--glass:#ffffff80}
+body[data-app-theme="dark"]{--bg:#0a1024;--sf:#131b38;--bd:#29355f;--rim:#3b4a7d;--glass:#29355f59}
+body{font-family:Inter,system-ui,sans-serif}
+h1,h2,h3,.brand{font-family:Figtree,Inter,sans-serif}
+h1{font-size:28px;font-weight:700}h2{font-size:16px}
+
+/* panel langit melengkung */
+.sky{position:absolute;top:0;left:232px;right:0;height:210px;overflow:hidden;background:linear-gradient(170deg,#1c3ebc,#2f5fe4 60%,#6c93f5);border-radius:0 0 50% 50%/0 0 44px 44px}
+.sky canvas{display:block;width:100%;height:100%}
+.mini .sky{left:72px}
+@media(min-width:761px) and (max-width:1023px){.sky{left:72px}}
+@media(max-width:760px){.sky,.mini .sky{left:0}}
+main,main#main{position:relative;z-index:1}
+main header .title h1{color:#fff}
+main header .title small,main header .title .mu,main>.tools>small,main>.tools>.mu{color:#e8edff}
+
+/* kartu glass-rimmed */
+section,.box{border-radius:20px;border-color:var(--rim);box-shadow:0 0 0 1px #2149d61a,0 0 0 6px var(--glass),0 18px 36px -24px #12245c66}
+.eq,.cols{gap:20px}
+.net,.cmd{background:linear-gradient(150deg,#142a73,#2149d6)}
+.cmd{border-radius:20px}
+dialog{border-radius:20px;box-shadow:0 0 0 6px var(--glass),0 30px 60px -20px #0f1733a6}
+dialog::backdrop{background:#0f173380;backdrop-filter:blur(4px)}
+
+/* kontrol */
+button{border-radius:11px}
+.pri,.qa .pri svg{color:#fff}
+.link{color:#2149d6}body[data-app-theme="dark"] .link{color:#9db2ff}
+.seg{background:#e9edfa}
+.seg button[aria-pressed="true"]{background:#2149d6;color:#fff}
+.ins .rec{background:#2149d612}
+
+/* sidebar terang */
+aside,.mini aside{background:var(--sf);color:var(--mu);box-shadow:inset -1px 0 var(--bd);scrollbar-color:var(--bd) transparent}
+aside .top{border-color:var(--bd)}
+aside .top .brand,aside .biz{color:var(--tx)}
+aside .brand small,aside .biz small,aside button small,aside .g,aside .top .col{color:var(--mu)}
+aside .biz{background:var(--bg);border-color:var(--bd)}
+aside .mk,.bav{background:#2149d6;color:#fff}
+aside button{color:var(--mu);border-radius:12px}
+aside button:hover{background:var(--bg);color:var(--tx)}
+aside button.ai_ svg{color:#2149d6}
+aside button[title="Akun Saya"]{color:var(--tx);border-color:var(--bd)}
+aside button.on,aside button[title="Akun Saya"].on{background:#2149d6;color:#fff;box-shadow:0 8px 18px -10px #2149d6}
+aside button.on::before{display:none}
+aside button.on svg{color:#fff}
+.bdg{background:#2149d6;color:#fff;font-family:Inter,sans-serif}
+aside button.on .bdg{background:#fff;color:#2149d6}
+nav.bot{background:var(--sf)}nav.bot button{color:var(--mu)}nav.bot .on{color:#2149d6}
+
+/* warna grafik (tanpa mengubah JS) */
+[fill="#16B8C8" i]{fill:#2149d6}[fill="#172B45" i],[fill="#243B53" i]{fill:#9aadf0}
+[stroke="#16B8C8" i]{stroke:#2149d6}[stroke="#172B45" i],[stroke="#243B53" i]{stroke:#9aadf0}
+[style*="background:#16B8C8" i]{background:#2149d6!important}
+[style*="background:#243B53" i]{background:#9aadf0!important}
+.bar i{background:#2149d6}
+
+/* kolom penasihat: ikut saat digulir */
+.aacol{grid-area:a;display:flex;flex-direction:column;gap:20px;min-width:0}
+.tanya{display:flex;flex-direction:column;gap:8px}
+.tanya button{text-align:left;white-space:normal}
+.tanya .pri{text-align:center}
+@media(min-width:1101px){.tanya{position:sticky;top:16px}}
+html,body{overflow-x:clip}
+/* tombol utama ikut biru */
+.pri{background:#2149d6;box-shadow:0 8px 20px -8px #2149d673}
+.pri:hover{background:#1c3ebc;box-shadow:0 10px 22px -8px #2149d680}
